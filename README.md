@@ -1,210 +1,121 @@
-# Multi-user, Context-adaptive LLM System
+# Context Studio — Multi-User Context-Adaptive LLM System
 
-[GitHub Repository](https://github.com/connectwithsagar/Multi-User_Context-Adaptive_LLM_System) | [Hugging Face Demo](https://huggingface.co/spaces/Sagar8528/Multi-User_Context-Adaptive_LLM_System)
+A Python and Gradio conversational AI workspace that retrieves relevant saved facts per authenticated account and sends bounded context to Google Gemini. MongoDB retains only the messages a user explicitly chooses to save.
 
----
+> This is a portfolio-grade demonstration of account-scoped memory and lexical retrieval, not a production identity platform or semantic vector database.
 
-## Overview
+## Workspace preview
 
-This project is an advanced **multi-user conversational LLM system** built using **Retrieval-Augmented Generation (RAG)** and **Google Gemini 2.5.** Unlike traditional chatbots that remember a single user, this system enables **multiple users** to interact concurrently within a **single instance**, each receiving uniquely tailored responses based on their **individual memory, prompt behavior, and interaction style.**
+![Context Studio workspace showing a sample chat and account memory controls](docs/workspace-preview.jpg)
 
-It demonstrates a **scalable AI architecture** integrating **personalized reasoning, context retrieval, and persistent user profiling**, all orchestrated through a clean, modular Python backend and an intuitive Gradio interface.
-
----
+*Local screenshot using synthetic account data and a simulated response; not a live Gemini result.*
 
 ## Features
 
-* **Persistent Memory**: Each user has a unique memory stored in MongoDB.
-* **Contextual Responses**: Responses are augmented by stored memory.
-* **Generative LLM**: Powered by Google Gemini 2.5 via `genai` SDK.
-* **Dynamic Memory Updates**: Automatically stores new facts shared by users.
-* **Interactive Web UI**: Lightweight and responsive Gradio interface.
-* **Modular Codebase**: Functions split into logical modules for maintainability.
-
----
+- **Account-scoped memory:** Gradio authenticates operator-provisioned users. Server callbacks obtain the authenticated username from the request, not a textbox.
+- **Context optimization:** Select up to five relevant memories using word overlap, with recency as a tie-breaker; bound the recent chat history.
+- **User-controlled retention:** Saving is off by default. Users can view or delete their saved facts. At most 40 facts of up to 500 characters are retained per account.
+- **Conversational UI:** Multi-turn chat, memory controls, new-conversation action, status feedback, and a responsive Gradio layout.
+- **Gemini integration:** Bounded prompts, configurable model, timeout, generic provider errors, and separate system instructions.
+- **Modular testing:** Authentication, isolation, retrieval, history limits, opt-in persistence and failure handling are testable without external services.
 
 ## Architecture
 
-```text
-User (Multiple Concurrent Users)
- │
- ▼
-Gradio Frontend(Session-based)
- │
- ▼
-Backend (Python Modules)
- ├─ memory.py        --> Handles MongoDB interactions
- ├─ genapicall.py    --> Handles Gemini API calls
- ├─ gradio_interface.py --> Orchestrates chat logic and UI
- └─ config.py        --> Stores constants & environment variables
- │
- ▼
-Google Gemini LLM API
- │
- ▼
-MongoDB (Persistent User Memory)
+```mermaid
+flowchart TD
+    U["User"] --> A["Gradio login"]
+    A --> S["Chat service"]
+    S --> M["MongoDB: authenticated account memory"]
+    M --> R["Bounded lexical retrieval: up to 5 facts"]
+    R --> S
+    S --> G["Gemini API"]
+    G --> S
+    S --> U
+    S -->|"Explicit opt-in"| M
 ```
 
-* Users interact via the Gradio interface.
-* Memory is fetched from MongoDB to provide context-aware responses.
-* Google Gemini API generates the output using stored memory.
-* Memory is automatically updated based on predefined keywords.
+| Module | Purpose |
+| --- | --- |
+| `auth.py` | Password hashing and account authentication |
+| `provision_user.py` | Generate a salted scrypt account hash locally |
+| `chat_service.py` | Validate identity, limit context, orchestrate generation and memory |
+| `memory.py` | Scoped MongoDB storage and lexical retrieval |
+| `genapicall.py` | Gemini SDK adapter |
+| `gradio_interface.py` | Chat and memory-management interface |
+| `config.py`, `app.py` | Deployment settings and application startup |
+| `tests/test_core.py` | Offline regression tests |
 
----
+## Getting started
 
-## Tech Stack
-
-* **Frontend**: Gradio
-* **Backend**: Python (modular structure)
-* **LLM**: Google Gemini 2.5 (`genai` SDK)
-* **Database**: MongoDB Atlas
-* **Hosting**: Hugging Face Spaces
-
----
-
-## Installation & Setup
-
-1. Clone the repository:
+Use Python 3.12 (tested), a MongoDB instance, and a Gemini API key.
 
 ```bash
 git clone https://github.com/connectwithsagar/Multi-User_Context-Adaptive_LLM_System.git
 cd Multi-User_Context-Adaptive_LLM_System
+python -m venv .venv
 ```
 
-2. Install dependencies:
+Activate the environment with `source .venv/bin/activate` (Linux/macOS) or `.venv\Scripts\Activate.ps1` (Windows PowerShell), then:
 
 ```bash
 pip install -r requirements.txt
+python provision_user.py
 ```
 
-3. Set environment variables (recommended via Hugging Face Secrets or `.env` file):
+The provisioning command asks for a username and a password without echoing the password, then prints one JSON mapping entry with a salted password hash. Use a separate account and password for each person. To provision multiple users, combine the generated entries into **one JSON object**; never put passwords or account hashes in the repository.
 
-```bash
-export MONGO_URI="your_mongodb_connection_string"
-export GOOGLE_API_KEY="your_gemini_api_key"
-```
+Copy `.env.example` to `.env` and configure these values locally:
 
-4. Run the app locally:
+| Variable | Purpose |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string |
+| `GOOGLE_API_KEY` | Gemini API key |
+| `APP_USERS_JSON` | JSON mapping of provisioned username to generated scrypt hash |
+| `GEMINI_MODEL` | Model ID; default `gemini-2.5-flash` |
+| `GRADIO_SERVER_NAME` | Default `127.0.0.1` for local access |
+| `GRADIO_SERVER_PORT` | Default 7860 |
 
 ```bash
 python app.py
 ```
 
-5. Open the Gradio interface in your browser at `http://localhost:7860`.
+Visit http://localhost:7860 and sign in. The app fails at startup when required configuration is missing. Do not use real credentials in source or shared screenshots.
 
----
+## How memory works
 
-## Usage
+1. Sign in; the server associates callbacks with the authenticated account.
+2. Enter a question. The service selects related saved facts using lexical overlap and includes up to 12 bounded recent conversation messages.
+3. Gemini receives the query, selected facts and recent context. Prompts and relevant memories are transmitted to Google to generate a response.
+4. To save a new fact, tick **Save this message as a memory** before sending. The text is stored only after a successful generation.
+5. Open **View saved memories** to inspect entries. Use the confirmed delete control to delete your stored entries and clear your current conversation.
 
-1. Enter your **username** and **message**.
-2. The bot retrieves your previous memory (if any) and provides a response.
-3. If your message contains a new fact (like "I love cats" or "My favorite color is blue"), it is stored automatically for future conversations.
+No vector embeddings, document RAG, identity inference, or automatic extraction of facts are implemented. Conversation history is session-scoped, not synchronized to other devices. Avoid credentials or sensitive details in messages.
 
----
+## Running tests
 
-## Key Modules & Functions
+```bash
+python -m unittest discover -s tests -v
+```
 
-| Module                | Function                                 | Description                                                             |
-| --------------------- | ---------------------------------------- | ----------------------------------------------------------------------- |
-| `memory.py`           | `get_user_memory(username)`              | Retrieves memory from MongoDB for a user.                               |
-| `memory.py`           | `update_user_memory(username, new_fact)` | Adds new facts to user memory.                                          |
-| `genapicall.py`       | `generate_text(prompt)`                  | Calls Google Gemini API to generate LLM responses.                      |
-| `gradio_interface.py` | `chat(username, query)`                  | Orchestrates memory retrieval, response generation, and memory updates. |
-| `gradio_interface.py` | `launch_interface()`                     | Launches the Gradio web interface.                                      |
+The tests use fake memory and generator implementations or a mocked collection. They do not require real API keys, cloud access, or a running MongoDB instance.
 
----
+## Hosting on Hugging Face Spaces
 
-## Deployment
+The earlier project listed [this Hugging Face demo](https://huggingface.co/spaces/Sagar8528/Multi-User_Context-Adaptive_LLM_System). The upgraded GitHub code has not been deployed there automatically.
 
-* Hosted on **Hugging Face Spaces** for a live demo.
-* MongoDB Atlas used for persistent, multi-user memory.
-* Modular backend allows **easy updates**, swapping LLMs, or switching databases.
+Before updating that Space:
 
----
+- Provision operator-controlled accounts and configure the three required values in Spaces Secrets.
+- Verify the chosen Gradio runtime and Python version, and set the host to `0.0.0.0` with the required port (typically 7860).
+- Deploy and test login, account isolation, consent, memory deletion and real Gemini/MongoDB connectivity.
+- Do not expose the old username-only version to untrusted users. Old memory was not protected by authenticated identity.
+- Existing legacy documents in `personal_memory.users` are deliberately not migrated. New memories are in `personal_memory.authenticated_memory_v2`. Review, restrict, or remove legacy records only after deciding how to handle them.
 
-## Future Improvements (Expanded & Stronger)
+For broader production use add managed identity, rate limiting, abuse protection, TLS, a restricted database user, privacy/retention policies, observability and integration testing. Gradio login is a demonstration-level access control; don't treat it as an enterprise authentication system.
 
-1. **Eliminating the Username Field (Automatic Identity Resolution)**  
-   The goal is to remove the manual username input entirely.  
-   The LLM will automatically infer user identity based on:
-   - writing style  
-   - conversation history  
-   - linguistic fingerprinting  
-   - embedded metadata  
+## Development roadmap
 
-   This creates a frictionless, login-free personalized AI.
-
-2. **Replace Keyword-based Memory with Full Semantic RAG**  
-   Upgrade memory retrieval from simple string-based facts to:
-   - vector embeddings  
-   - FAISS/ChromaDB indexing  
-   - semantic clustering  
-   - topic-based memory routing  
-
-   This will enable more accurate long-term personalization.
-
-3. **Multi-session Stateful Conversations**  
-   Preserve chat history per user across sessions and devices, including:
-   - threaded conversations  
-   - time-aware memory decay  
-   - summary-compressed memory to reduce cost  
-
-4. **Cross-device Support + Flutter Mobile App**  
-   A native Flutter application will be built to:
-   - allow persistent login  
-   - sync user memory across devices  
-   - provide real-time chat with Gemini backend  
-   - enable offline and background interactions  
-
-5. **Role-aware Reasoning**  
-   Allow the LLM to identify:
-   - tone  
-   - intent  
-   - domain  
-   - user role (student, developer, casual user)  
-   
-   …and dynamically adjust its response strategy.
-
-6. **Automated Memory Validation System**  
-   Before storing any user memory, the LLM will:
-   - classify the fact  
-   - validate truthfulness when possible  
-   - store only long-term relevant items  
-   - detect contradictory facts  
-
-7. **Replace Gradio Frontend with a Production UI**  
-   Move from demo interface → full-stack deployment:
-   - React/Flutter UI  
-   - FastAPI backend  
-   - OAuth / JWT-based secure user identification  
-
-8. **Real RAG Pipeline with Document Uploads**  
-   Users will be able to upload:
-   - PDFs  
-   - notes  
-   - webpages  
-   - images (for OCR)  
-   
-   …and the system will integrate these into the personal memory graph.
-
----
-
-## **Long-Term Vision**
-
-The end goal is to evolve this into a fully autonomous, multi-user personal intelligence agent that:
-
-- learns continuously from the user  
-- adapts to their behavior  
-- works across devices  
-- communicates in a context-aware, emotionally intelligent way  
-- maintains a private, personalized knowledge graph  
-- eliminates logins, usernames, and manual identity fields  
-- becomes a long-term memory layer for human–AI interaction  
-
-**This transforms the system from a simple chatbot into a personalized AI operating system for everyday use.**
-
----
-
-## License
-
-Open-source under **MIT License**.
+- Semantic retrieval and retrieval-quality benchmarks
+- Managed identities and cross-device conversation threads
+- Explicit memory editing, export and deletion auditing
+- Deployment monitoring and reproducible provider integration tests
